@@ -23,6 +23,7 @@ jobs:
           java-version: '17'
       - uses: android-actions/setup-android@v3
       - run: npm ci
+      - run: npm test
       - run: npm run build
         env:
           LICTOR_TARGET: cap

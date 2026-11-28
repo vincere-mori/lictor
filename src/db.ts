@@ -117,14 +117,7 @@ export async function deleteTask(id: string) {
   await db.tasks.delete(id)
 }
 
-let seeding = false
-
-export async function seedIfEmpty() {
-  if (seeding) return
-  seeding = true
-  const count = await db.tasks.count()
-  if (count > 0) return
-
+db.on('populate', async () => {
   const now = Date.now()
   const study = uid()
   const gym = uid()
@@ -139,4 +132,4 @@ export async function seedIfEmpty() {
     { id: uid(), title: 'Разминка 15 минут', tier: 'MONEO', due: now + 2 * 3600e3, status: 'active', createdAt: now, snoozes: 0, quote: quoteForTask('MONEO', now + 3), groupId: gym },
     { id: uid(), title: 'Жим лёжа', tier: 'INSTO', due: now + 3 * 3600e3, status: 'active', createdAt: now, snoozes: 0, quote: quoteForTask('INSTO', now + 4), groupId: gym }
   ])
-}
+})

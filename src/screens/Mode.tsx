@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useUI, type Theme } from '../store'
 import { enablePush, pushConfigured, pushEnabled } from '../push'
+import { Backup } from '../components/Backup'
 
 const THEMES: { id: Theme; name: string; bg: string; accent: string }[] = [
   { id: 'ink', name: 'Чернила', bg: '#16130d', accent: '#F2B23E' },
@@ -108,6 +109,8 @@ export function Mode() {
           Показать
         </button>
       </div>
+
+      <Backup />
 
       <p className="note">
         Полная агрессия - точные будильники, full-screen и работа после закрытия - в Android-сборке. На iPhone

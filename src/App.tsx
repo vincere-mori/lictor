@@ -5,7 +5,7 @@ import { Registry } from './screens/Registry'
 import { Brain } from './screens/Brain'
 import { Mode } from './screens/Mode'
 import { IconRegistry, IconBrain, IconMode } from './components/icons'
-import { db, seedIfEmpty } from './db'
+import { db } from './db'
 import { useUI, type Screen } from './store'
 import { useScheduler } from './useScheduler'
 import { AlarmOverlay } from './components/AlarmOverlay'
@@ -31,9 +31,6 @@ export default function App() {
   const activeCount = useLiveQuery(() => db.tasks.where('status').equals('active').count(), [], 0)
 
   useScheduler()
-  useEffect(() => {
-    seedIfEmpty()
-  }, [])
   useEffect(() => {
     document.documentElement.dataset.theme = theme
   }, [theme])
