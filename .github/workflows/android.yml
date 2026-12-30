@@ -22,6 +22,9 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
+          log-accepted-android-sdk-licenses: false
       - run: npm ci
       - run: npm test
       - run: npm run build
@@ -31,7 +34,7 @@ jobs:
       - name: Decode keystore
         run: echo "${{ secrets.LICTOR_KEYSTORE_B64 }}" | base64 -d > android/app/lictor-release.jks
       - run: chmod +x android/gradlew
-      - run: ./gradlew assembleRelease --no-daemon
+      - run: ./gradlew clean assembleRelease --no-daemon
         working-directory: android
         env:
           LICTOR_KEYSTORE_FILE: lictor-release.jks
@@ -39,6 +42,7 @@ jobs:
           LICTOR_KEY_ALIAS: ${{ secrets.LICTOR_KEY_ALIAS }}
           LICTOR_KEY_PASSWORD: ${{ secrets.LICTOR_KEY_PASSWORD }}
       - run: cp android/app/build/outputs/apk/release/app-release.apk lictor-release.apk
+      - run: "$ANDROID_HOME/build-tools/34.0.0/apksigner verify --verbose lictor-release.apk"
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
