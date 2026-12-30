@@ -37,6 +37,26 @@ export interface TaskEvent {
   ts: number
 }
 
+// в 1.0.3 у примеров не было отдельного признака
+const oldSamples: [string, Tier, number][] = [
+  ['Прочитать 20 страниц', 'MONEO', 7 * 3600000],
+  ['Позвонить в деканат', 'INSTO', 25 * 60000],
+  ['Сдать лабу ИТМО', 'COGO', -744000],
+  ['Разминка 15 минут', 'MONEO', 2 * 3600000],
+  ['Жим лёжа', 'INSTO', 3 * 3600000]
+]
+
+export function markOldSamples(tasks: Task[], events: TaskEvent[]) {
+  const own = new Set(events.filter(e => e.type !== 'fired').map(e => e.taskId))
+  for (const t of tasks) {
+    if (t.status !== 'active' || t.snoozes || t.repeat || own.has(t.id)) continue
+    if (oldSamples.some(([title, tier, offset], i) =>
+      t.title === title && t.tier === tier && t.due === t.createdAt + offset &&
+      t.quote === quoteForTask(tier, t.createdAt + i)
+    )) t.example = true
+  }
+}
+
 class LictorDB extends Dexie {
   tasks!: Table<Task, string>
   events!: Table<TaskEvent, number>
@@ -51,6 +71,12 @@ class LictorDB extends Dexie {
     this.version(2).stores({
       tasks: 'id, status, due, groupId',
       groups: 'id, name'
+    })
+    this.version(3).stores({}).upgrade(async tx => {
+      const table = tx.table<Task>('tasks')
+      const tasks = await table.where('status').equals('active').toArray()
+      markOldSamples(tasks, await tx.table('events').toArray())
+      await table.bulkPut(tasks.filter(t => t.example))
     })
   }
 }

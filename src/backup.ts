@@ -1,6 +1,6 @@
 import { repeats } from './lib/calendar'
 import { Capacitor } from '@capacitor/core'
-import { db, type Group, type Task, type TaskEvent } from './db'
+import { db, markOldSamples, type Group, type Task, type TaskEvent } from './db'
 
 export async function exportBackup() {
   const data = await db.transaction('r', db.tasks, db.groups, db.events, async () => ({
@@ -46,6 +46,7 @@ export function parseBackup(json: string) {
     integer(row.id) && (row.id as number) > 0 && text(row.taskId) && tier(row.tier) && time(row.ts) &&
     ['created', 'done', 'snoozed', 'fired'].includes(row.type as string),
   )
+  markOldSamples(tasks, events)
   return { tasks, groups, events }
 }
 

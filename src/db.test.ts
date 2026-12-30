@@ -1,4 +1,6 @@
 import 'fake-indexeddb/auto'
+import Dexie from 'dexie'
+import { quoteForTask } from './lib/quotes'
 import { beforeEach, expect, test } from 'vitest'
 import { clearExamples, completeTask, db, restoreTask, saveTask, snoozeTask } from './db'
 import { parseBackup, restoreBackup } from './backup'
@@ -21,6 +23,26 @@ test('examples are removable without losing a shared group or real tasks', async
   expect(await db.tasks.toArray()).toEqual([task])
   expect(await db.groups.count()).toBe(1)
   expect((await db.groups.get(task!.groupId!))?.name).toBe('Учёба')
+})
+
+test('upgrade silences the old alarm but preserves personal tasks and edits', async () => {
+  await db.delete()
+  const old = new Dexie('lictor')
+  old.version(2).stores({
+    tasks: 'id, status, due, groupId', events: '++id, taskId, type, ts', groups: 'id, name'
+  })
+  const sample = {
+    id: 'alarm', title: 'Сдать лабу ИТМО', tier: 'COGO', due: due - 744000, createdAt: due,
+    quote: quoteForTask('COGO', due + 2), snoozes: 0, status: 'active'
+  }
+  await old.table('tasks').bulkAdd([sample, { ...sample, id: 'mine' }, { ...sample, id: 'edited', due }])
+  await old.table('events').add({ taskId: 'mine', type: 'created', ts: due, tier: 'COGO' })
+  old.close()
+  await db.open()
+  expect((await db.tasks.get('alarm'))?.example).toBe(true)
+  await clearExamples()
+  expect(await db.tasks.toCollection().primaryKeys()).toEqual(['edited', 'mine'])
+  expect(await db.events.count()).toBe(1)
 })
 
 test('completion is atomic, does not shift the weekly schedule and can be undone', async () => {

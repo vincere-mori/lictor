@@ -40,10 +40,10 @@ COGO повторит уведомление каждые 3 минуты в те
 
 ## Данные версии
 
-- Версия 2.0.1, код 5
+- Версия 2.0.2, код 6
 - Пакет `com.vinceremori.lictor`
 - Категория «Полезные инструменты», возраст 0+
-- [APK](https://github.com/vincere-mori/lictor/releases/download/v2.0.1/lictor-release.apk)
+- [APK](https://github.com/vincere-mori/lictor/releases/download/v2.0.2/lictor-release.apk)
 - [Конфиденциальность](https://vincere-mori.github.io/lictor/privacy.html)
 - [Сайт](https://vincere-mori.github.io/lictor/)
 
