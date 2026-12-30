@@ -9,12 +9,6 @@ const TITLE: Record<Tier, string> = {
   COGO: 'Делай. Сейчас'
 }
 
-function hash(s: string): number {
-  let h = 0
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0
-  return Math.abs(h) % 100000
-}
-
 async function ensureChannels() {
   await LocalNotifications.createChannel({ id: 'moneo', name: 'MONEO', description: 'Тихие напоминания', importance: 3, visibility: 1 })
   await LocalNotifications.createChannel({ id: 'insto', name: 'INSTO', description: 'Настойчивые', importance: 4, vibration: true, visibility: 1 })
@@ -22,9 +16,16 @@ async function ensureChannels() {
 }
 
 // пересобрать все локальные уведомления под текущие активные задачи
-export async function rescheduleNative(tasks: Task[]) {
+let pendingUpdate = Promise.resolve()
+
+export function rescheduleNative(tasks: Task[]) {
+  pendingUpdate = pendingUpdate.then(() => schedule(tasks)).catch(console.error)
+}
+
+async function schedule(tasks: Task[]) {
   const perm = await LocalNotifications.checkPermissions()
   if (perm.display !== 'granted') {
+    if (!tasks.length) return
     const req = await LocalNotifications.requestPermissions()
     if (req.display !== 'granted') return
   }
@@ -39,10 +40,10 @@ export async function rescheduleNative(tasks: Task[]) {
   const now = Date.now()
   const notifications: LocalNotificationSchema[] = []
   for (const t of tasks) {
-    const occ = occurrences(t.due, t.tier).filter((x) => x > now).slice(0, 5)
-    occ.forEach((at, i) => {
+    const occ = occurrences(t.due, t.tier).filter((x) => x > now)
+    occ.forEach(at => {
       notifications.push({
-        id: hash(t.id) * 10 + i,
+        id: notifications.length + 1,
         title: TITLE[t.tier],
         body: t.title,
         channelId: t.tier.toLowerCase(),

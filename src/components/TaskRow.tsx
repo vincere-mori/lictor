@@ -1,72 +1,66 @@
-import { animate, motion, useMotionValue } from 'framer-motion'
-import type { Task } from '../db'
-import { completeTask, snoozeTask } from '../db'
-import { formatLeft, overdueClock } from '../lib/time'
-import { haptic } from '../lib/haptics'
-import { useNowMinute } from '../clock'
+import { motion, useMotionValue, useReducedMotion } from 'framer-motion'
+import { restoreTask, snoozeTask, type Task } from '../db'
+import { clockTime, repeats, shortDate } from '../lib/calendar'
 import { useUI } from '../store'
+import { Icon } from './icons'
+import { TierLabel } from './TierLabel'
 
-export function TaskRow({ task }: { task: Task }) {
-  const now = useNowMinute()
+export function groupColor(name: string) {
+  let index = 0
+  for (const letter of name) index = index * 43 + letter.charCodeAt(0) | 0
+  return 'var(--group-' + (Math.abs(index) % 6) + ')'
+}
+
+interface Props {
+  task: Task
+  group?: string
+  now: number
+  withDate: boolean
+  finish: () => void
+}
+
+export function TaskRow({ task, group, now, withDate, finish }: Props) {
   const x = useMotionValue(0)
-  const setEditing = useUI((s) => s.setEditing)
-
-  const delta = task.due - now
-  const left = formatLeft(delta)
-
-  function done() {
-    haptic('medium')
-    completeTask(task.id)
-  }
-
-  function settle() {
-    animate(x, 0, { type: 'spring', stiffness: 500, damping: 40 })
-  }
-
-  function handleEnd(offsetX: number) {
-    if (offsetX > 90) {
-      animate(x, 380, { duration: 0.18 })
-      done()
-    } else if (offsetX < -90) {
-      haptic('light')
-      snoozeTask(task.id)
-      settle()
-    } else {
-      settle()
-    }
-  }
+  const reduce = useReducedMotion()
+  const edit = useUI(s => s.setEditing)
+  const done = task.status === 'done'
+  const late = !done && task.due < now
+  const snooze = () => snoozeTask(task.id)
+  const repeat = task.repeat && task.repeat !== 'none' ? repeats[task.repeat] : null
 
   return (
     <div className="rowwrap">
-      <div className="rowaction left">готово</div>
-      <div className="rowaction right">позже</div>
-      <motion.div
-        className={left.overdue ? 'row row-overdue' : 'row'}
-        style={{ x, touchAction: 'pan-y' }}
-        drag="x"
-        dragConstraints={{ left: 0, right: 0 }}
-        dragElastic={0.25}
-        onDragEnd={(_, info) => handleEnd(info.offset.x)}
-      >
-        <span className="row-bar" data-tier={task.tier} />
-        <div className="row-body" onClick={() => setEditing(task.id)}>
-          <div className="row-title">{task.title}</div>
-          <div className="row-meta" data-tier={task.tier}>
-            {task.tier} · {left.text}
-            {task.snoozes ? <span className="row-rep"> ↻ ×{task.snoozes}</span> : null}
-          </div>
-          {task.quote ? <div className="row-quote">{task.quote}</div> : null}
-        </div>
-        {left.overdue ? <span className="row-count">{overdueClock(delta)}</span> : null}
-        <button
-          className="row-box"
-          data-tier={task.tier}
-          aria-label="отметить выполненным"
-          onClick={(e) => {
-            e.stopPropagation()
-            done()
-          }}
-        />
+      <div className="swipe" aria-hidden="true"><Icon name="check" /><Icon name="later" /></div>
+      <motion.div className={'task' + (done ? ' completed' : '')} style={{ x, touchAction: 'pan-y' }}
+        drag={done ? false : 'x'} dragConstraints={{ left: 0, right: 0 }} dragElastic={0.42}
+        dragMomentum={false} dragTransition={reduce ? { bounceStiffness: 1000, bounceDamping: 70 } : undefined}
+        onDragEnd={(_, { offset }) => {
+          if (offset.x > 90) finish()
+          if (offset.x < -90) snooze()
+        }}>
+        <button className="check" aria-label={(done ? 'Вернуть ' : 'Выполнить ') + task.title}
+          onClick={() => done ? restoreTask(task.id) : finish()}>
+          <span><Icon name="check" size={14} /></span>
+        </button>
+        <button className="task-info" onClick={() => done ? restoreTask(task.id) : edit(task.id)}
+          title={done ? 'Вернуть задачу' : 'Изменить задачу'}>
+          <span className="task-copy">
+            <span className="task-title">{task.title}</span>
+            <span className="meta">
+              {group && <span className="group"><i style={{ background: groupColor(group) }} />{group}</span>}
+              {repeat && <span title={repeat}><Icon name="repeat" size={14} />{repeat}</span>}
+              {!!task.snoozes && <span><Icon name="later" size={14} />{task.snoozes}</span>}
+            </span>
+          </span>
+          {!done && <TierLabel tier={task.tier} />}
+          <span className={'time' + (late ? ' warning' : '')}>
+            <span><Icon name="clock" size={15} />{clockTime(task.due)}</span>
+            {withDate && <small>{shortDate(task.due)}</small>}
+            {late && !withDate && <small>Просрочено</small>}
+          </span>
+        </button>
+        {done ? <button className="text-link restore" onClick={() => restoreTask(task.id)}>Вернуть</button> :
+          <button className="icon delay" title="Отложить на 10 минут" aria-label={'Отложить на 10 минут ' + task.title} onClick={snooze}><Icon name="later" size={19} /></button>}
       </motion.div>
     </div>
   )

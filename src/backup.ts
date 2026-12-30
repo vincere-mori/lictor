@@ -1,10 +1,11 @@
+import { repeats } from './lib/calendar'
 import { Capacitor } from '@capacitor/core'
 import { db, type Group, type Task, type TaskEvent } from './db'
 
 export async function exportBackup() {
   const data = await db.transaction('r', db.tasks, db.groups, db.events, async () => ({
-    tasks: await db.tasks.toArray(),
-    groups: await db.groups.toArray(),
+    tasks: await db.tasks.filter(t => !t.example).toArray(),
+    groups: await db.groups.filter(g => !g.example).toArray(),
     events: await db.events.toArray(),
   }))
   await saveBackup('lictor', JSON.stringify({ app: 'lictor', version: 1, ...data }))
@@ -19,16 +20,20 @@ function readRows<T>(value: unknown, valid: (row: Record<string, unknown>) => bo
 }
 
 const text = (value: unknown) => typeof value === 'string' && value.length > 0
-const time = (value: unknown) => typeof value === 'number' && Number.isFinite(value)
+const time = (value: unknown) => typeof value === 'number' && Number.isFinite(new Date(value).getTime())
 const integer = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value)
 const tier = (value: unknown) => ['MONEO', 'INSTO', 'COGO'].includes(value as string)
 
 export function parseBackup(json: string) {
   const backup = JSON.parse(json)
   if (backup?.app !== 'lictor' || backup.version !== 1) throw new Error('Unsupported backup')
-  const groups = readRows<Group>(backup.groups, row => text(row.id) && text(row.name) && time(row.createdAt))
+  const groups = readRows<Group>(backup.groups, row => row.example === undefined && text(row.id) && text(row.name) && time(row.createdAt))
   const groupIds = new Set(groups.map(group => group.id))
   const tasks = readRows<Task>(backup.tasks, row =>
+    row.example === undefined &&
+    (row.repeat === undefined || (typeof row.repeat === 'string' && Object.hasOwn(repeats, row.repeat))) &&
+    (row.anchor === undefined || time(row.anchor)) &&
+    (row.nextId === undefined || text(row.nextId)) &&
     text(row.id) && text(row.title) && tier(row.tier) &&
     (row.status === 'active' || row.status === 'done') &&
     time(row.due) && time(row.createdAt) && (row.completedAt === undefined || time(row.completedAt)) &&

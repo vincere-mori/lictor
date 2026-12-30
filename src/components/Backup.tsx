@@ -38,15 +38,18 @@ export function Backup() {
   }
 
   return (
-    <section style={{ margin: '16px 0' }}>
-      <h3 className="set-title">Резервная копия</h3>
-      <p className="set-sub">Задачи, группы и история. Файл содержит текст задач.</p>
-      <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
-        <button type="button" className="btn" disabled={busy} onClick={save}>Экспортировать</button>
-        <button type="button" className="btn" disabled={busy} onClick={() => input.current?.click()}>Восстановить</button>
+    <section className="set-row">
+      <div>
+        <h2>Резервная копия</h2>
+        <p>Задачи, группы и история в файле JSON без примеров</p>
+        <small>Восстановление заменит текущие данные после подтверждения.</small>
+      </div>
+      <div className="backup-actions">
+        <button type="button" className="btn" disabled={busy} onClick={save}>Скачать</button>
+        <button type="button" className="outline" disabled={busy} onClick={() => input.current?.click()}>Восстановить</button>
       </div>
       <input ref={input} type="file" accept=".json,application/json" onChange={restore} hidden />
-      <p role="status" className="set-sub">{message}</p>
+      {message && <p role="status">{message}</p>}
     </section>
   )
 }

@@ -52,11 +52,12 @@ export async function enablePush(): Promise<PushResult> {
     const reg = await navigator.serviceWorker.ready
     const key = (await fetch(`${API}/vapid`).then((r) => r.text())).trim()
     const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToUint8(key) as BufferSource })
-    await fetch(`${API}/subscribe`, {
+    const response = await fetch(`${API}/subscribe`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ deviceId: deviceId(), subscription: sub })
     })
+    if (!response.ok) return 'error'
     try {
       localStorage.setItem('lictor-push', '1')
     } catch {

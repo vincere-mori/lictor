@@ -63,7 +63,7 @@ function buildModel(groups: Group[], tasks: Task[], prev: Map<string, Node>) {
 }
 
 export function TaskGraph() {
-  const tasks = useLiveQuery(() => db.tasks.where('status').equals('active').toArray(), [], [])
+  const tasks = useLiveQuery(() => db.tasks.where('status').equals('active').filter(t => !t.example).toArray(), [], [])
   const groups = useLiveQuery(() => db.groups.toArray(), [], [])
 
   const nodesRef = useRef<Node[]>([])
@@ -160,12 +160,19 @@ export function TaskGraph() {
     }
     adj.current = a
     if (activeId.current && !byId.current.has(activeId.current)) activeId.current = null
-    reheat()
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      for (let i = 0; i < 100; i++) step(0.6 * 0.97 ** i)
+    } else {
+      reheat()
+    }
     render()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [groups, tasks])
 
-  useEffect(() => () => { if (raf.current) cancelAnimationFrame(raf.current) }, [])
+  useEffect(() => () => {
+    if (raf.current) cancelAnimationFrame(raf.current)
+    raf.current = null
+  }, [])
 
   if (tasks.length === 0) return <div className="graph-empty">Добавь задачи - здесь появятся связи групп.</div>
 
@@ -269,7 +276,7 @@ export function TaskGraph() {
             onPointerEnter={() => !dragId.current && setActive(n.id)}
             style={{ cursor: 'grab', opacity: dim, transition: 'opacity .2s' }}
           >
-            {on && (
+            {on && !window.matchMedia('(prefers-reduced-motion: reduce)').matches && (
               <circle cx={n.x} cy={n.y} r={n.r + 5} style={{ fill: 'none', stroke: fill, strokeWidth: 1.4, opacity: 0.5 }}>
                 <animate attributeName="r" values={`${n.r + 3};${n.r + 8};${n.r + 3}`} dur="1.6s" repeatCount="indefinite" />
                 <animate attributeName="opacity" values="0.55;0.1;0.55" dur="1.6s" repeatCount="indefinite" />

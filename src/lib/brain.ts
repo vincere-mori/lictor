@@ -1,3 +1,5 @@
+import { addDays, startOfDay as dayStart } from './calendar'
+
 export interface BrainEvent {
   type: string
   ts: number
@@ -39,16 +41,10 @@ export function bestWindow(scores: number[]): { start: number; end: number; shar
   return { start: bs, end: (bs + 3) % 24, share: Math.round((bsum / total) * 100) }
 }
 
-function dayStart(ts: number): number {
-  const d = new Date(ts)
-  d.setHours(0, 0, 0, 0)
-  return d.getTime()
-}
-
 // выполнено сегодня
 export function todayDone(events: BrainEvent[], now = Date.now()): number {
   const s = dayStart(now)
-  return events.filter((e) => e.type === 'done' && e.ts >= s).length
+  return events.filter((e) => e.type === 'done' && e.ts >= s && e.ts < addDays(s, 1)).length
 }
 
 const DOW = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб']
@@ -58,8 +54,8 @@ export function dailyDone(events: BrainEvent[], days = 7, now = Date.now()): { l
   const out: { label: string; count: number }[] = []
   const base = dayStart(now)
   for (let i = days - 1; i >= 0; i--) {
-    const s = base - i * 86400000
-    const e = s + 86400000
+    const s = addDays(base, -i)
+    const e = addDays(s, 1)
     const count = events.filter((ev) => ev.type === 'done' && ev.ts >= s && ev.ts < e).length
     out.push({ label: DOW[new Date(s).getDay()], count })
   }
@@ -73,7 +69,7 @@ export function streak(events: BrainEvent[], now = Date.now()): number {
   let d = dayStart(now)
   while (days.has(d)) {
     s++
-    d -= 86400000
+    d = addDays(d, -1)
   }
   return s
 }

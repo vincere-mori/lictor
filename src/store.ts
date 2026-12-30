@@ -10,15 +10,7 @@ function savedTheme(): Theme {
   } catch {
     // localStorage недоступен
   }
-  return 'ink'
-}
-
-function onboarded(): boolean {
-  try {
-    return localStorage.getItem('lictor-onboarded') === '1'
-  } catch {
-    return true
-  }
+  return 'paper'
 }
 
 interface UI {
@@ -26,6 +18,10 @@ interface UI {
   setScreen: (s: Screen) => void
   theme: Theme
   setTheme: (t: Theme) => void
+  day: number | null
+  planVersion: number
+  openPlan: (day: number | null) => void
+  setDay: (day: number | null) => void
   editingId: string | null
   setEditing: (id: string | null) => void
   adding: boolean
@@ -46,19 +42,16 @@ export const useUI = create<UI>((set) => ({
     }
     set({ theme })
   },
+  day: null,
+  planVersion: 0,
+  openPlan: (day) => set(s => ({
+    day, screen: 'registry', adding: false, editingId: null, planVersion: s.planVersion + 1
+  })),
+  setDay: (day) => set({ day }),
   editingId: null,
   setEditing: (editingId) => set({ editingId }),
   adding: false,
   setAdding: (adding) => set({ adding }),
-  onboarding: !onboarded(),
-  setOnboarding: (v) => {
-    if (!v) {
-      try {
-        localStorage.setItem('lictor-onboarded', '1')
-      } catch {
-        // игнор
-      }
-    }
-    set({ onboarding: v })
-  }
+  onboarding: false,
+  setOnboarding: (onboarding) => set({ onboarding })
 }))

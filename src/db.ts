@@ -1,7 +1,6 @@
 import Dexie, { type Table } from 'dexie'
 import type { Tier } from './lib/time'
-import { parseInput } from './lib/parse'
-import { bestHour, hourlyResponse } from './lib/brain'
+import { nextDue, type Repeat } from './lib/calendar'
 import { quoteForTask } from './lib/quotes'
 
 export type TaskStatus = 'active' | 'done'
@@ -15,6 +14,10 @@ export interface Task {
   createdAt: number
   completedAt?: number
   snoozes: number
+  repeat?: Repeat
+  anchor?: number
+  nextId?: string
+  example?: boolean
   quote?: string
   groupId?: string | null
 }
@@ -22,6 +25,7 @@ export interface Task {
 export interface Group {
   id: string
   name: string
+  example?: boolean
   createdAt: number
 }
 
@@ -57,79 +61,118 @@ function uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
 }
 
-export async function ensureGroup(name: string | null | undefined): Promise<string | null> {
+async function ensureGroup(name: string | null | undefined): Promise<string | null> {
   const n = (name ?? '').trim()
   if (!n) return null
   const existing = await db.groups.filter((g) => g.name.toLowerCase() === n.toLowerCase()).first()
-  if (existing) return existing.id
+  if (existing) {
+    if (existing.example) await db.groups.update(existing.id, { example: undefined })
+    return existing.id
+  }
   const id = uid()
   await db.groups.add({ id, name: n, createdAt: Date.now() })
   return id
 }
 
-export async function addTask(text: string, tier?: Tier, groupName?: string, now = Date.now()) {
-  const parsed = parseInput(text, now)
-  if (!parsed) return
-  const finalTier = tier ?? parsed.tier
+type Details = Pick<Task, 'title' | 'tier' | 'due' | 'repeat'> & { group: string }
 
-  let due = parsed.due
-  if (!parsed.explicitTime && parsed.daySet) {
-    const events = await db.events.toArray()
-    const d = new Date(parsed.due)
-    d.setHours(bestHour(hourlyResponse(events)), 0, 0, 0)
-    due = d.getTime()
-  }
-
-  const groupId = await ensureGroup(groupName)
-
-  const task: Task = {
-    id: uid(),
-    title: parsed.title,
-    tier: finalTier,
-    due,
-    status: 'active',
-    createdAt: now,
-    snoozes: 0,
-    quote: quoteForTask(finalTier, now),
-    groupId
-  }
-  await db.tasks.add(task)
-  await db.events.add({ taskId: task.id, type: 'created', tier: finalTier, ts: now })
-  return task
+export function saveTask({ group, ...details }: Details, id?: string, now = Date.now()) {
+  return db.transaction('rw', db.tasks, db.groups, db.events, async () => {
+    const old = id ? await db.tasks.get(id) : undefined
+    if (id && old?.status !== 'active') return
+    const groupId = await ensureGroup(group)
+    const changedTime = !old || details.due !== old.due || details.repeat !== old.repeat
+    const task: Task = {
+      ...details, groupId, id: id ?? uid(), status: 'active',
+      createdAt: old && !old.example ? old.createdAt : now,
+      snoozes: changedTime ? 0 : old.snoozes,
+      anchor: changedTime ? undefined : old.anchor,
+      quote: old?.tier === details.tier ? old.quote : quoteForTask(details.tier, now)
+    }
+    await db.tasks.put(task)
+    if (!old || old.example) {
+      await db.events.add({ taskId: task.id, type: 'created', tier: task.tier, ts: now })
+    }
+    return task
+  })
 }
 
-export async function completeTask(id: string, now = Date.now()) {
-  const t = await db.tasks.get(id)
-  if (!t || t.status === 'done') return
-  await db.tasks.update(id, { status: 'done', completedAt: now })
-  await db.events.add({ taskId: id, type: 'done', tier: t.tier, ts: now })
+export function completeTask(id: string, now = Date.now()) {
+  return db.transaction('rw', db.tasks, db.events, async () => {
+    const t = await db.tasks.get(id)
+    if (!t || t.status === 'done') return
+    const due = nextDue(t.anchor ?? t.due, t.repeat ?? 'none', now)
+    let nextId: string | undefined
+    if (due !== null) {
+      nextId = uid()
+      await db.tasks.add({
+        ...t, id: nextId, due, anchor: undefined, snoozes: 0, createdAt: now, completedAt: undefined
+      })
+    }
+    await db.tasks.update(id, { status: 'done', completedAt: now, nextId })
+    if (!t.example) await db.events.add({ taskId: id, type: 'done', tier: t.tier, ts: now })
+    return t
+  })
 }
 
-export async function snoozeTask(id: string, minutes = 10, now = Date.now()) {
-  const t = await db.tasks.get(id)
-  if (!t) return
-  const base = Math.max(t.due, now)
-  await db.tasks.update(id, { due: base + minutes * 60000, snoozes: t.snoozes + 1 })
-  await db.events.add({ taskId: id, type: 'snoozed', tier: t.tier, ts: now })
+export function restoreTask(id: string) {
+  return db.transaction('rw', db.tasks, db.events, async () => {
+    const t = await db.tasks.get(id)
+    if (!t || t.status !== 'done') return
+    let repeat = t.repeat
+    if (t.nextId) {
+      const next = await db.tasks.get(t.nextId)
+      // не удаляем следующий повтор, если его уже меняли
+      if (next && next.id !== id && next.status === 'active' && next.createdAt === t.completedAt &&
+        next.title === t.title && next.tier === t.tier && next.groupId === t.groupId &&
+        next.repeat === t.repeat && next.example === t.example && !next.snoozes &&
+        next.due === nextDue(t.anchor ?? t.due, repeat ?? 'none', next.createdAt)) {
+        await db.tasks.delete(next.id)
+      } else {
+        repeat = 'none'
+      }
+    }
+    await db.tasks.update(id, { status: 'active', completedAt: undefined, nextId: undefined, repeat })
+    await db.events.where('taskId').equals(id).filter(e => e.type === 'done').delete()
+  })
 }
 
-export async function deleteTask(id: string) {
-  await db.tasks.delete(id)
+export function snoozeTask(id: string, minutes = 10, now = Date.now()) {
+  return db.transaction('rw', db.tasks, db.events, async () => {
+    const t = await db.tasks.get(id)
+    if (t?.status !== 'active') return
+    const due = Math.max(t.due, now) + minutes * 60000
+    await db.tasks.update(id, { due, anchor: t.anchor ?? t.due, snoozes: t.snoozes + 1 })
+    if (!t.example) await db.events.add({ taskId: id, type: 'snoozed', tier: t.tier, ts: now })
+  })
+}
+
+export function clearExamples() {
+  return db.transaction('rw', db.tasks, db.groups, async () => {
+    await db.tasks.filter(t => !!t.example).delete()
+    await db.groups.filter(g => !!g.example).delete()
+  })
 }
 
 db.on('populate', async () => {
   const now = Date.now()
-  const study = uid()
-  const gym = uid()
-  await db.groups.bulkAdd([
-    { id: study, name: 'Учёба', createdAt: now },
-    { id: gym, name: 'Тренировка', createdAt: now }
-  ])
+  const groups = ['Работа', 'Личное', 'Учёба', 'Спорт'].map(name => ({ id: uid(), name, createdAt: now, example: true }))
+  await db.groups.bulkAdd(groups)
+  const sample = (title: string, time: string, group: number, tier: Tier, done = false, repeat: Repeat = 'none'): Task => {
+    const [h, m] = time.split(':').map(Number)
+    const due = new Date(now).setHours(h, m, 0, 0)
+    return {
+      id: uid(), title, tier, due, repeat, groupId: groups[group].id, example: true,
+      status: done ? 'done' : 'active', completedAt: done ? due : undefined, createdAt: now, snoozes: 0
+    }
+  }
   await db.tasks.bulkAdd([
-    { id: uid(), title: 'Прочитать 20 страниц', tier: 'MONEO', due: now + 7 * 3600e3, status: 'active', createdAt: now, snoozes: 0, quote: quoteForTask('MONEO', now), groupId: null },
-    { id: uid(), title: 'Позвонить в деканат', tier: 'INSTO', due: now + 25 * 60e3, status: 'active', createdAt: now, snoozes: 0, quote: quoteForTask('INSTO', now + 1), groupId: study },
-    { id: uid(), title: 'Сдать лабу ИТМО', tier: 'COGO', due: now - (12 * 60e3 + 24e3), status: 'active', createdAt: now, snoozes: 0, quote: quoteForTask('COGO', now + 2), groupId: study },
-    { id: uid(), title: 'Разминка 15 минут', tier: 'MONEO', due: now + 2 * 3600e3, status: 'active', createdAt: now, snoozes: 0, quote: quoteForTask('MONEO', now + 3), groupId: gym },
-    { id: uid(), title: 'Жим лёжа', tier: 'INSTO', due: now + 3 * 3600e3, status: 'active', createdAt: now, snoozes: 0, quote: quoteForTask('INSTO', now + 4), groupId: gym }
+    sample('Утренняя разминка', '08:00', 3, 'MONEO', true),
+    sample('Разобрать почту', '09:30', 0, 'INSTO', true),
+    sample('Согласовать макет с командой', '12:30', 0, 'INSTO'),
+    sample('Сдать курсовую работу', '18:30', 2, 'COGO'),
+    sample('Забрать заказ из пункта выдачи', '19:00', 1, 'MONEO'),
+    sample('Вечерняя пробежка', '20:30', 3, 'INSTO', false, 'weekdays'),
+    sample('Прочитать 20 страниц', '22:00', 1, 'MONEO', false, 'daily')
   ])
 })

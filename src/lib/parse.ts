@@ -1,89 +1,52 @@
 import type { Tier } from './time'
+import { addDays, startOfDay } from './calendar'
 
-export interface Parsed {
-  title: string
-  due: number
-  tier: Tier
-  explicitTime: boolean
-  daySet: boolean
+const days = ['сегодня', 'завтра', 'послезавтра']
+const units: Record<string, number> = {
+  мин: 1, минут: 1, минуту: 1, минуты: 1,
+  ч: 60, час: 60, часа: 60, часов: 60,
+  д: 1440, день: 1440, дня: 1440, дней: 1440
 }
 
-const UNITS: Record<string, number> = {
-  минут: 60e3,
-  минуту: 60e3,
-  минуты: 60e3,
-  мин: 60e3,
-  часов: 3600e3,
-  часа: 3600e3,
-  час: 3600e3,
-  ч: 3600e3,
-  дней: 86400e3,
-  дня: 86400e3,
-  день: 86400e3,
-  д: 86400e3
-}
-
-export function parseInput(text: string, now = Date.now()): Parsed | null {
-  const raw = text.trim()
-  if (!raw) return null
-  const lower = raw.toLowerCase()
-
+export function parseInput(text: string, now = Date.now(), selected = startOfDay(now), hour = 9) {
+  if (!text.trim()) return null
   let tier: Tier = 'INSTO'
-  if (/жёстк|жестк|важн|критич|срочн/.test(lower)) tier = 'COGO'
-  else if (/мягк|тих|спокойн|потом/.test(lower)) tier = 'MONEO'
+  let title = text.trim().replace(/(^|\s)(жёстко|жестко|важно|критично|срочно|мягко|тихо|спокойно|потом)(?=\s|$)/i, (_, _space, word) => {
+    tier = /мягко|тихо|спокойно|потом/i.test(word) ? 'MONEO' : 'COGO'
+    return ' '
+  })
 
-  let dayShift = 0
-  let daySet = false
-  if (/послезавтра/.test(lower)) { dayShift = 2; daySet = true }
-  else if (/завтра/.test(lower)) { dayShift = 1; daySet = true }
-  else if (/сегодня/.test(lower)) { dayShift = 0; daySet = true }
+  const relative = title.match(/(?:^|\s)через\s+(\d+)\s*([а-яё]+)(?=\s|$)/i)
+  const unit = relative && units[relative[2].toLowerCase()]
+  const day = title.match(/(?:^|\s)(послезавтра|завтра|сегодня)(?=\s|$)/i)
+  const clock = title.match(/(?:^|\s)(?:в\s*)?(\d{1,2})[:.](\d{2})(?=\s|$)/i)
+    ?? title.match(/(?:^|\s)в\s+(\d{1,2})(?:\s*(?:ч|час|часа|часов))?(?=\s|$)/i)
 
-  let due: number | null = null
-  let explicitTime = false
-
-  const rel = lower.match(/через\s+(\d+)\s*([а-яё]+)/)
-  if (rel) {
-    const n = parseInt(rel[1], 10)
-    const key = Object.keys(UNITS).find((u) => rel[2].startsWith(u))
-    if (key) {
-      due = now + n * UNITS[key]
-      explicitTime = true
+  const today = startOfDay(now)
+  const date = new Date(day ? addDays(today, days.indexOf(day[1].toLowerCase())) : selected)
+  let due = now + 3600000
+  if (relative && unit) {
+    const n = Number(relative[1])
+    due = unit === 1440 ? addDays(now, n) : now + n * unit * 60000
+    title = title.replace(relative[0], ' ')
+  } else {
+    if (day) title = title.replace(day[0], ' ')
+    if (clock) {
+      const h = Number(clock[1])
+      const m = Number(clock[2] ?? 0)
+      due = h <= 23 && m <= 59 ? date.setHours(h, m) : NaN
+      if (!day && selected === today && due <= now) due = addDays(due, 1)
+      title = title.replace(clock[0], ' ')
+    } else if (day || selected !== today) {
+      due = date.setHours(hour, 0)
+      if (date.getTime() <= now && startOfDay(date.getTime()) === today) due = now + 3600000
     }
   }
-
-  if (due === null) {
-    const hm = lower.match(/(?:в\s*)?(\d{1,2})[:.](\d{2})/)
-    const hOnly = lower.match(/\bв\s+(\d{1,2})(?:\s*(?:ч|час|часа|часов))?\b/)
-    const d = new Date(now)
-    d.setSeconds(0, 0)
-    d.setDate(d.getDate() + dayShift)
-    if (hm) {
-      d.setHours(parseInt(hm[1], 10), parseInt(hm[2], 10))
-      due = d.getTime()
-      explicitTime = true
-      if (!daySet && due <= now) due += 86400e3
-    } else if (hOnly) {
-      d.setHours(parseInt(hOnly[1], 10), 0)
-      due = d.getTime()
-      explicitTime = true
-      if (!daySet && due <= now) due += 86400e3
-    } else if (daySet) {
-      d.setHours(9, 0)
-      due = d.getTime()
-    }
+  return {
+    title: title.replace(/\s+/g, ' ').trim(),
+    due: new Date(due).getTime(),
+    tier: tier as Tier,
+    daySet: !!day,
+    explicitTime: !!(clock || unit)
   }
-
-  if (due === null) due = now + 3600e3
-
-  let title = raw
-    .replace(/через\s+\d+\s*[а-яё]+/gi, ' ')
-    .replace(/(?:в\s*)?\d{1,2}[:.]\d{2}/g, ' ')
-    .replace(/\bв\s+\d{1,2}(?:\s*(?:ч|час|часа|часов))?\b/gi, ' ')
-    .replace(/послезавтра|завтра|сегодня/gi, ' ')
-    .replace(/жёстко|жестко|важно|критично|срочно|мягко|тихо|спокойно|потом/gi, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-  if (!title) title = raw
-
-  return { title, due, tier, explicitTime, daySet }
 }

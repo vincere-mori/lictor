@@ -1,75 +1,54 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { motion } from 'framer-motion'
-import { useRef, useState } from 'react'
-import { completeTask, db, snoozeTask } from '../db'
+import { useEffect, useRef, useState } from 'react'
+import { completeTask, db, snoozeTask, type Task } from '../db'
 import { overdueClock } from '../lib/time'
 import { pickLine } from '../lib/quotes'
 import { haptic } from '../lib/haptics'
 import { useNow } from '../clock'
+import { Dialog } from './Dialog'
 
 export function AlarmOverlay() {
   const now = useNow()
+  const alarms = useLiveQuery(() => db.tasks.where('status').equals('active')
+    .filter(t => t.tier === 'COGO' && !t.example).sortBy('due'), [], [])
+  const task = alarms[0]
+  return task && task.due <= now ? <Alarm key={task.id} task={task} now={now} /> : null
+}
+
+function Alarm({ task, now }: { task: Task; now: number }) {
   const [hold, setHold] = useState(0)
-  const timer = useRef<number | null>(null)
-
-  const cogos = useLiveQuery(
-    () => db.tasks.where('status').equals('active').filter((t) => t.tier === 'COGO').toArray(),
-    [],
-    []
-  )
-
-  const task = cogos.filter((t) => t.due <= now).sort((a, b) => a.due - b.due)[0] ?? null
-
-  if (!task) return null
-
-  const line = task.quote ?? pickLine('alarm', task.due).text
+  const timer = useRef<number | undefined>()
+  useEffect(() => () => window.clearInterval(timer.current), [])
 
   function stop() {
-    if (timer.current) clearInterval(timer.current)
-    timer.current = null
+    window.clearInterval(timer.current)
+    timer.current = undefined
     setHold(0)
   }
 
   function start() {
+    if (timer.current !== undefined) return
     const at = Date.now()
     timer.current = window.setInterval(() => {
       const p = Math.min(1, (Date.now() - at) / 1200)
       setHold(p)
       if (p >= 1) {
         stop()
-        snoozeTask(task!.id)
+        snoozeTask(task.id)
       }
     }, 30)
   }
 
   return (
-    <motion.div className="alarm" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-      <div className="alarm-tier">COGO · БЕСПОЩАДНО</div>
-      <div className="alarm-title">{task.title}</div>
-      <div className="alarm-line">{line}</div>
+    <Dialog title={task.title}>
+      <p>{task.quote ?? pickLine('alarm', task.due).text}</p>
       <div className="alarm-clock">{overdueClock(task.due - now)}</div>
-
-      <div className="alarm-actions">
-        <button
-          className="alarm-done"
-          onClick={() => {
-            haptic('medium')
-            completeTask(task.id)
-          }}
-        >
-          Сделал
-        </button>
-        <button
-          className="alarm-snooze"
-          onPointerDown={start}
-          onPointerUp={stop}
-          onPointerLeave={stop}
-          onPointerCancel={stop}
-        >
-          <span className="alarm-snooze-fill" style={{ width: `${Math.round(hold * 100)}%` }} />
-          <span className="alarm-snooze-label">держи: позже на 10 мин</span>
-        </button>
-      </div>
-    </motion.div>
+      <button className="btn" onClick={() => { haptic('medium'); completeTask(task.id) }}>Выполнено</button>
+      <button className="outline hold" onPointerDown={start} onPointerUp={stop} onPointerLeave={stop} onPointerCancel={stop}
+        onKeyDown={e => { if (!e.repeat && (e.key === ' ' || e.key === 'Enter')) start() }}
+        onBlur={stop} onKeyUp={stop}>
+        <span style={{ width: hold * 100 + '%' }} />Удерживай, чтобы отложить на 10 минут
+      </button>
+    </Dialog>
   )
 }

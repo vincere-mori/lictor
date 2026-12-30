@@ -1,107 +1,74 @@
 import { useEffect } from 'react'
-import { useLiveQuery } from 'dexie-react-hooks'
-import { AnimatePresence, motion } from 'framer-motion'
+import { MotionConfig } from 'framer-motion'
 import { Registry } from './screens/Registry'
 import { Brain } from './screens/Brain'
 import { Mode } from './screens/Mode'
-import { IconRegistry, IconBrain, IconMode } from './components/icons'
-import { db } from './db'
-import { useUI, type Screen } from './store'
+import { Icon } from './components/icons'
+import { useUI } from './store'
 import { useScheduler } from './useScheduler'
 import { AlarmOverlay } from './components/AlarmOverlay'
-import { Praise } from './components/Praise'
-import { EditSheet } from './components/EditSheet'
-import { AddModal } from './components/AddModal'
+import { TaskEditor } from './components/TaskEditor'
 import { BrandMark } from './components/BrandMark'
 import { Onboarding } from './components/Onboarding'
-import { haptic } from './lib/haptics'
 
-const LABEL: Record<Screen, string> = { registry: 'ЗАДАЧИ', brain: 'МОЗГ', mode: 'РЕЖИМ' }
-const NAV: { id: Screen; label: string; Icon: typeof IconRegistry }[] = [
-  { id: 'registry', label: 'ЗАДАЧИ', Icon: IconRegistry },
-  { id: 'brain', label: 'МОЗГ', Icon: IconBrain },
-  { id: 'mode', label: 'РЕЖИМ', Icon: IconMode }
-]
+const navigation = [
+  { id: 'registry', label: 'Задачи', icon: 'plan' },
+  { id: 'brain', label: 'Статистика', icon: 'chart' },
+  { id: 'mode', label: 'Настройки', icon: 'settings' }
+] as const
 
 export default function App() {
-  const screen = useUI((s) => s.screen)
-  const setScreen = useUI((s) => s.setScreen)
-  const setAdding = useUI((s) => s.setAdding)
-  const theme = useUI((s) => s.theme)
-  const activeCount = useLiveQuery(() => db.tasks.where('status').equals('active').count(), [], 0)
-
+  const { screen, setScreen, theme, setAdding, adding, editingId, setOnboarding, onboarding, openPlan, planVersion } = useUI()
   useScheduler()
   useEffect(() => {
     document.documentElement.dataset.theme = theme
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', getComputedStyle(document.documentElement).getPropertyValue('--bg').trim())
   }, [theme])
 
-  function go(s: Screen) {
-    if (s === screen) return
-    haptic('light')
-    setScreen(s)
-  }
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.altKey || e.ctrlKey || e.metaKey || document.querySelector('dialog[open]') ||
+          (e.target instanceof HTMLElement && e.target.matches('input,select,textarea'))) return
+      if (e.code === 'KeyN') {
+        e.preventDefault()
+        setAdding(true)
+      } else if (e.key === '?') setOnboarding(true)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [setAdding, setOnboarding])
 
   return (
-    <div className="app">
-      <AlarmOverlay />
-      <Praise />
-      <EditSheet />
-      <AddModal />
-      <Onboarding />
-
-      <header className="head">
-        <div className="head-top">
-          <div className="brand">
-            <BrandMark />
-            <span className="wordmark">LICTOR</span>
+    <MotionConfig reducedMotion="user">
+      <header className="masthead">
+        <div className="wrap topbar">
+          <button className="brand" onClick={() => openPlan(null)} aria-label="Lictor, сегодня">
+            <BrandMark />Lictor
+          </button>
+          <nav aria-label="Разделы">
+            {navigation.map(item => (
+              <button key={item.id} aria-current={screen === item.id ? 'page' : undefined}
+                onClick={() => { setScreen(item.id); window.scrollTo(0, 0) }}>
+                <Icon name={item.icon} />{item.label}
+              </button>
+            ))}
+          </nav>
+          <div className="actions">
+            <button className="icon help" aria-label="Как пользоваться" title="Как пользоваться (?)" onClick={() => setOnboarding(true)}><Icon name="help" /></button>
+            <button className="btn create" onClick={() => setAdding(true)} title="Новая задача (N)">
+              <Icon name="plus" />Новая задача
+            </button>
           </div>
-          <span className="tagline">sine mora</span>
-        </div>
-        <div className="rule" />
-        <div className="seclabel">
-          <span>{LABEL[screen]}</span>
-          {screen === 'registry' ? <span>{activeCount} АКТИВНЫХ</span> : null}
         </div>
       </header>
-
-      {screen === 'registry' ? (
-        <motion.button className="add-trigger" whileTap={{ scale: 0.985 }} onClick={() => { haptic('light'); setAdding(true) }}>
-          + добавить задачу
-        </motion.button>
-      ) : null}
-
-      <main className="main">
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={screen}
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.16 }}
-          >
-            {screen === 'registry' ? <Registry /> : null}
-            {screen === 'brain' ? <Brain /> : null}
-            {screen === 'mode' ? <Mode /> : null}
-          </motion.div>
-        </AnimatePresence>
+      <main className="wrap">
+        {screen === 'registry' && <Registry key={planVersion} />}
+        {screen === 'brain' && <Brain />}
+        {screen === 'mode' && <Mode />}
       </main>
-
-      <footer className="foot">
-        <nav className="nav">
-          {NAV.map(({ id, label, Icon }) => (
-            <motion.button
-              key={id}
-              className={'nav-item' + (screen === id ? ' active' : '')}
-              whileTap={{ scale: 0.92 }}
-              onClick={() => go(id)}
-            >
-              {screen === id ? <motion.span layoutId="navind" className="nav-ind" /> : null}
-              <Icon />
-              <span className="nav-label">{label}</span>
-            </motion.button>
-          ))}
-        </nav>
-      </footer>
-    </div>
+      {(adding || editingId) && <TaskEditor />}
+      {onboarding && <Onboarding />}
+      <AlarmOverlay />
+    </MotionConfig>
   )
 }

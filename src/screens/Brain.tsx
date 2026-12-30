@@ -1,73 +1,50 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db'
-import { bestWindow, dailyDone, hourlyResponse, streak, todayDone } from '../lib/brain'
+import { useNowMinute } from '../clock'
+import { bestHour, dailyDone, hourlyResponse, streak, todayDone } from '../lib/brain'
 import { TaskGraph } from '../components/TaskGraph'
 
-const pad = (h: number) => String(h).padStart(2, '0')
-
 export function Brain() {
-  const events = useLiveQuery(() => db.events.toArray(), [], [])
-  const active = useLiveQuery(() => db.tasks.where('status').equals('active').count(), [], 0)
-
-  const today = todayDone(events)
-  const days = dailyDone(events, 7)
-  const st = streak(events)
+  const now = useNowMinute()
+  const events = useLiveQuery(() => db.events.where('type').equals('done').toArray(), [], [])
+  const days = dailyDone(events, 7, now)
   const week = days.reduce((a, d) => a + d.count, 0)
-  const maxDay = Math.max(1, ...days.map((d) => d.count))
-  const win = bestWindow(hourlyResponse(events))
+  const maxDay = Math.max(1, ...days.map(d => d.count))
+  const best = bestHour(hourlyResponse(events))
 
   return (
-    <div className="screen">
-      <div className="stat-big">
-        <span className="stat-num">{st}</span>
-        <span className="stat-cap">{st === 1 ? 'день подряд' : 'дней подряд'}</span>
+    <section className="screen">
+      <h1>Статистика</h1>
+      <div className="stats">
+        <div><strong>{todayDone(events, now)}</strong>Сегодня</div>
+        <div><strong>{week}</strong>За 7 дней</div>
+        <div><strong>{streak(events, now)}</strong>Дней подряд</div>
       </div>
-
-      <div className="cards">
-        <div className="card">
-          <div className="card-num">{today}</div>
-          <div className="card-cap">сегодня</div>
-        </div>
-        <div className="card">
-          <div className="card-num">{week}</div>
-          <div className="card-cap">за неделю</div>
-        </div>
-        <div className="card">
-          <div className="card-num">{active}</div>
-          <div className="card-cap">активно</div>
-        </div>
-      </div>
-
-      <div className="seclabel">
-        <span>ПО ДНЯМ</span>
-      </div>
-      <div className="days">
-        {days.map((d, i) => (
-          <div className="day" key={i}>
-            <div className="day-track">
-              <div
-                className={i === days.length - 1 ? 'day-bar today' : 'day-bar'}
-                style={{ height: `${Math.round((d.count / maxDay) * 100)}%` }}
-              />
-            </div>
-            <div className="day-label">{d.label}</div>
+      <div className="charts">
+        <section>
+          <h2>Выполненные задачи</h2>
+          <div className="days">
+            {days.map(d => (
+              <div className="day" key={d.label}>
+                <div className="day-track">
+                  <b>{d.count}</b>
+                  <div className="bar" style={{ height: (d.count / maxDay) * 80 + '%' }} />
+                </div>
+                {d.label}
+              </div>
+            ))}
           </div>
-        ))}
+        </section>
+        <section>
+          <h2>Связи в группах</h2>
+          <div className="graph"><TaskGraph /></div>
+        </section>
       </div>
-
-      <p className="note">
-        {win
-          ? `Лучшее время отклика: ${pad(win.start)}-${pad(win.end)}. Туда Мозг ставит задачи без точного времени.`
-          : 'Выполняй задачи - Мозг найдёт твоё лучшее время и будет ставить туда напоминания.'}
-      </p>
-
-      <div className="seclabel" style={{ padding: '20px 0 6px' }}>
-        <span>СВЯЗИ</span>
-        <span>наведи · потяни</span>
+      <div className="note">
+        <h2>Время для дел</h2>
+        {events.length ? <p>Чаще всего ты завершаешь задачи в {best}:00-{best}:59. Если указать день без времени, Lictor предложит {best}:00.</p> :
+          <p>Пока нет истории, задачи на другой день без точного времени ставятся на 9:00. Затем Lictor выберет час, в который ты чаще всего завершаешь дела.</p>}
       </div>
-      <div className="graph">
-        <TaskGraph />
-      </div>
-    </div>
+    </section>
   )
 }

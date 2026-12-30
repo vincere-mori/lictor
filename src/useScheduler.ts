@@ -1,58 +1,72 @@
-import { useEffect } from 'react'
+import { useEffect, useReducer } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Capacitor } from '@capacitor/core'
-import { db } from './db'
+import { db, type Task } from './db'
 import { nextFire, occurrences } from './lib/escalation'
-import type { Tier } from './lib/time'
 import { pushConfigured, pushEnabled, syncPush, type PushOcc } from './push'
 
-const TITLE: Record<Tier, string> = {
-  MONEO: 'Напоминаю',
-  INSTO: 'Пора. Не тяни',
-  COGO: 'Делай. Сейчас'
+const title = { MONEO: 'Напоминаю', INSTO: 'Пора. Не тяни', COGO: 'Делай. Сейчас' }
+
+async function notify(t: Task) {
+  if (Notification.permission !== 'granted') return
+  const options = { body: t.title, tag: t.id }
+  const registration = await navigator.serviceWorker?.getRegistration()
+  if (registration?.active) await registration.showNotification(title[t.tier], options)
+  else new Notification(title[t.tier], options)
+  await db.events.add({ taskId: t.id, type: 'fired', tier: t.tier, ts: Date.now() })
 }
 
-// Android: нативные локальные уведомления (живут после закрытия).
-// Веб: setTimeout пока вкладка открыта + синк расписания на пуш-бэкенд (для закрытого iPhone).
+export function scheduleWeb(t: Task, fire: (task: Task) => void) {
+  let timer: number
+  function schedule() {
+    const now = Date.now()
+    const at = nextFire(t.due, t.tier, now)
+    if (at === null) return
+    timer = window.setTimeout(() => {
+      if (Date.now() >= at) fire(t)
+      schedule()
+    }, Math.min(at - now, 2147000000))
+  }
+  schedule()
+  return () => window.clearTimeout(timer)
+}
+
 export function useScheduler() {
-  const tasks = useLiveQuery(() => db.tasks.where('status').equals('active').toArray(), [], [])
+  const tasks = useLiveQuery(() => db.tasks.where('status').equals('active').filter(t => !t.example).toArray())
+  const [revision, refresh] = useReducer(n => n + 1, 0)
+  useEffect(() => {
+    window.addEventListener('lictor-permission', refresh)
+    window.addEventListener('online', refresh)
+    return () => {
+      window.removeEventListener('lictor-permission', refresh)
+      window.removeEventListener('online', refresh)
+    }
+  }, [])
 
   useEffect(() => {
+    if (!tasks) return
     if (Capacitor.isNativePlatform()) {
       let cancelled = false
-      import('./schedulers/native').then((m) => {
+      import('./schedulers/native').then(m => {
         if (!cancelled) m.rescheduleNative(tasks)
       })
-      return () => {
-        cancelled = true
-      }
+      return () => { cancelled = true }
     }
 
-    const now = Date.now()
-
     if (pushConfigured() && pushEnabled()) {
+      const now = Date.now()
       const list: PushOcc[] = []
       for (const t of tasks) {
-        for (const fireAt of occurrences(t.due, t.tier).filter((x) => x > now).slice(0, 6)) {
-          list.push({ fireAt, title: t.title, tier: t.tier })
+        for (const fireAt of occurrences(t.due, t.tier)) {
+          if (fireAt > now) list.push({ fireAt, title: t.title, tier: t.tier })
         }
       }
       syncPush(list)
+      return
     }
 
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
-    const timers: number[] = []
-    for (const t of tasks) {
-      const fire = nextFire(t.due, t.tier, now)
-      if (fire === null) continue
-      const delay = fire - now
-      if (delay < 0 || delay > 2_147_000_000) continue
-      const id = window.setTimeout(() => {
-        new Notification(TITLE[t.tier], { body: t.title, tag: t.id })
-        db.events.add({ taskId: t.id, type: 'fired', tier: t.tier, ts: Date.now() })
-      }, delay)
-      timers.push(id)
-    }
-    return () => timers.forEach((id) => clearTimeout(id))
-  }, [tasks])
+    const cancel = tasks.map(t => scheduleWeb(t, task => notify(task).catch(console.error)))
+    return () => cancel.forEach(stop => stop())
+  }, [tasks, revision])
 }
