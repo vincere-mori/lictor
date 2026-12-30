@@ -17,14 +17,18 @@ async function icons() {
     await render(svg, size).removeAlpha().png().toFile(`store/icon-${size}.png`)
   }
 
-  const foreground = svg.replace(/<rect[^>]+\/>/, '').replace('0 0 512 512', '-80 -80 672 672')
-  const circle = svg.replace(/<rect[^>]+\/>/, '<circle cx="256" cy="256" r="256" fill="#b13621"/>')
+  const circle = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><circle cx="256" cy="256" r="256"/></svg>'
   const scales = { mdpi: 1, hdpi: 1.5, xhdpi: 2, xxhdpi: 3, xxxhdpi: 4 }
   for (const [dpi, scale] of Object.entries(scales)) {
     const path = `${res}/mipmap-${dpi}/ic_launcher`
     await render(svg, 48 * scale).png().toFile(path + '.png')
-    await render(circle, 48 * scale).png().toFile(path + '_round.png')
-    await render(foreground, 108 * scale).png().toFile(path + '_foreground.png')
+    const mask = await render(circle, 48 * scale).png().toBuffer()
+    await render(svg, 48 * scale).composite([{ input: mask, blend: 'dest-in' }]).png().toFile(path + '_round.png')
+
+    // android обрезает адаптивный значок до центральных 72 из 108 dp
+    const pad = 16 * scale
+    await render(svg, 76 * scale).extend({ top: pad, right: pad, bottom: pad, left: pad, extendWith: 'copy' })
+      .png().toFile(path + '_foreground.png')
   }
 }
 

@@ -101,7 +101,7 @@ label, legend { font-weight: 500; font-size: 14px; min-width: 0 }
   .wrap { max-width: 710px; width: 91% }
   .topbar { height: 66px }
   .brand { gap: 8px; font-size: 23px }
-  .brand svg { width: 25px; height: 28px }
+  .brand-mark { width: 28px; height: 28px }
   nav {
     position: fixed; z-index: 3; inset: auto 0 0; justify-content: space-evenly; gap: 0;
     padding-bottom: env(safe-area-inset-bottom); background: var(--bg); border-top: 1px solid var(--line);
